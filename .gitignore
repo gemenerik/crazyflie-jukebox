@@ -12,3 +12,6 @@ wheels/
 # Build artifacts
 *.o
 *.o.cmd
+
+# Your own show: copy show.example.toml to it
+show.toml

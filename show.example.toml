@@ -1,0 +1,34 @@
+# Crazyflie Jukebox show: the songs play in this order, over and over.
+#
+# Copy this file to show.toml (which git ignores) and put your songs in it.
+#
+# show.py reads this file again before every song, so songs can be added,
+# removed or changed while the show runs.
+#
+# For every song the show leaves out percussion (drums, cymbals, sound
+# effects), splits tracks that are too big for one drone by pitch range, and
+# spreads the tracks over the drones so that each plays a similar number of
+# notes. `python show.py --plan` prints what every drone plays.
+#
+# Per song, all optional:
+#   exclude   = [3, 7]           tracks to leave out, besides percussion
+#   tracks    = [2, 5]           only these tracks (percussion included if listed)
+#   assign    = [[5], [2], [3]]  these tracks per drone, in the order of `drones`,
+#                                instead of spreading them
+#   strategy  = "melodic"        voice allocation, see `python main.py --list-strategies`
+#   transpose = "octave-clip"    frequency transformation, same list
+
+drones = [
+    "radio://0/100/2M/F00D2BEFEA",
+    "radio://0/100/2M/F00D2BEFEB",
+    "radio://0/100/2M/F00D2BEFEC",
+]
+
+# Seconds of silence between songs
+pause_s = 5
+
+# Play the songs in random order instead of the order below
+shuffle = false
+
+[[songs]]
+file = "songs/chopin_nocturne_op9_n2.mid"

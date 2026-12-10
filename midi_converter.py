@@ -460,6 +460,31 @@ class MidiConverter:
         else:
             timeline = self.timeline
 
+        return self.convert_timeline(timeline, strategy, freq_transformer)
+
+    def convert_timeline(
+        self,
+        timeline: List[MidiNote],
+        strategy: VoiceAllocationStrategy = None,
+        freq_transformer: FrequencyTransformer = None,
+    ) -> List[MusicEvent]:
+        """
+        Convert a timeline of notes, for instance one built from parts of tracks,
+        to a MusicEvent sequence.
+
+        Args:
+            timeline: MidiNote list sorted by timestamp
+            strategy: Voice allocation strategy (default: MelodicPriorityStrategy)
+            freq_transformer: Frequency transformer (default: OctaveClippingTransformer)
+
+        Returns:
+            List of MusicEvent objects with delta timing
+        """
+        if strategy is None:
+            strategy = MelodicPriorityStrategy()
+        if freq_transformer is None:
+            freq_transformer = OctaveClippingTransformer()
+
         # Reset strategy state
         strategy.reset()
 
