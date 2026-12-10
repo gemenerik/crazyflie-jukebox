@@ -176,14 +176,23 @@ class MidiConverter:
         return int(round(current_time_ms))
 
     def _is_type0_multichannel(self) -> bool:
-        """Check if this is a Type 0 MIDI file with multiple note channels."""
-        if self.midi_file.type != 0 or len(self.midi_file.tracks) != 1:
-            return False
+        """Check if all notes are in one track, on several channels.
+
+        That is always so for a Type 0 MIDI file with several instruments, and
+        some Type 1 files are made the same way: one track with all the notes
+        and others with only tempo or names. Such a file is split by channel.
+        """
         channels = set()
-        for msg in self.midi_file.tracks[0]:
-            if msg.type in ('note_on', 'note_off') and hasattr(msg, 'channel'):
-                channels.add(msg.channel)
-        return len(channels) > 1
+        note_tracks = 0
+        for track in self.midi_file.tracks:
+            track_channels = {
+                msg.channel for msg in track
+                if msg.type in ('note_on', 'note_off') and hasattr(msg, 'channel')
+            }
+            if track_channels:
+                note_tracks += 1
+                channels |= track_channels
+        return note_tracks == 1 and len(channels) > 1
 
     def _analyze_tracks(self) -> List[Dict]:
         """
@@ -248,21 +257,21 @@ class MidiConverter:
 
     def _analyze_channels_as_tracks(self) -> List[Dict]:
         """
-        Analyze a Type 0 MIDI file by splitting channels into virtual tracks.
+        Analyze a MIDI file with all notes in one track by splitting channels
+        into virtual tracks.
 
         Returns:
             List of dicts with per-channel track metadata, using channel number as index.
         """
         if self.midi_file is None:
             return []
-        track = self.midi_file.tracks[0]
 
         # Collect per-channel info
         channel_data: Dict[int, Dict] = {}
         track_name = None
         programs: Dict[int, int] = {}  # channel -> program number
 
-        for msg in track:
+        for msg in (m for track in self.midi_file.tracks for m in track):
             if msg.type == 'track_name':
                 track_name = msg.name
             if msg.type == 'program_change':
@@ -582,7 +591,7 @@ class MidiConverter:
 
         track_line = f"  Tracks: {len(self.midi_file.tracks)}"
         if self._type0_split:
-            track_line += f" (Type 0 — split into {len(self.track_info)} channels)"
+            track_line += f" (one track with all notes — split into {len(self.track_info)} channels)"
 
         info = f"""MIDI File Information:
 {track_line}

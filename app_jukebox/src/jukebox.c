@@ -30,6 +30,7 @@
 
 #include "debug.h"
 #include "motors.h"
+#include "platform.h"
 #include "system.h"
 #include "app_channel.h"
 #include "stabilizer.h"
@@ -103,19 +104,70 @@ void watchdogFeederTask(void* arg)
   vTaskDelete(NULL);
 }
 
-// Helper to start/stop a motor note immediately (non-blocking)
+// The note playing on each motor (0 when silent), and when it started.
+static uint16_t motorFrequency[NBR_OF_MOTORS];
+static uint32_t motorNoteStart[NBR_OF_MOTORS];
+static uint32_t notesStarted = 0;
+
+// Play the notes of the motors on one timer.
+//
+// motorsBeep() sets the pitch of a note through the period of the motor's
+// timer, and the duty (period / 20) through the motor's own compare. Motors
+// can share a timer: on the Crazyflie 2.x, M1, M2 and M3 all run on TIM2. So
+// the motors on one timer play one pitch, and when one of them stops,
+// motorsBeep() puts the timer back to its flight period while the others
+// still have a compare for a note period, far above it: those motors then run
+// at full thrust. The motors on a timer are therefore set together: at the
+// pitch of the last note started that still plays, each at the same duty, and
+// the timer goes back to flight only once all of them are silent.
+static void playTimer(const MotorPerifDef** motorMap, const TIM_TypeDef* tim)
+{
+  int latest = -1;
+  for (int m = 0; m < NBR_OF_MOTORS; m++) {
+    if (motorMap[m]->tim == tim && motorFrequency[m] > 0 &&
+        (latest < 0 || motorNoteStart[m] > motorNoteStart[latest])) {
+      latest = m;
+    }
+  }
+
+  for (int m = 0; m < NBR_OF_MOTORS; m++) {
+    if (motorMap[m]->tim != tim) {
+      continue;
+    }
+    if (latest < 0) {
+      motorsBeep(m, false, 0, 0);
+    } else {
+      uint16_t frequency = motorFrequency[latest];
+      uint16_t ratio = motorFrequency[m] > 0 ? (MOTORS_TIM_BEEP_CLK_FREQ / frequency) / 20 : 0;
+      motorsBeep(m, true, frequency, ratio);
+    }
+  }
+}
+
+// Start a note on a motor, or stop it with frequency 0 (non-blocking)
 void setMotorFrequency(uint8_t motorIndex, uint16_t frequency)
 {
-  // Map motor index (0-3) to motor IDs
-  uint32_t motorIds[] = {MOTOR_M1, MOTOR_M2, MOTOR_M3, MOTOR_M4};
-  uint32_t motorId = motorIds[motorIndex];
-
+  if (motorIndex >= NBR_OF_MOTORS) {
+    return;
+  }
+  motorFrequency[motorIndex] = frequency;
   if (frequency > 0) {
-    // Calculate the ratio for this frequency
-    uint16_t ratio = (MOTORS_TIM_BEEP_CLK_FREQ / frequency) / 20;
-    motorsBeep(motorId, true, frequency, ratio);
-  } else {
-    motorsBeep(motorId, false, 0, 0);
+    motorNoteStart[motorIndex] = ++notesStarted;
+  }
+
+  const MotorPerifDef** motorMap = platformConfigGetMotorMapping();
+  playTimer(motorMap, motorMap[motorIndex]->tim);
+}
+
+// Stop the notes of all motors, and give their timers back to flight
+static void stopAllMotors(void)
+{
+  for (int m = 0; m < NBR_OF_MOTORS; m++) {
+    motorFrequency[m] = 0;
+  }
+  const MotorPerifDef** motorMap = platformConfigGetMotorMapping();
+  for (int m = 0; m < NBR_OF_MOTORS; m++) {
+    playTimer(motorMap, motorMap[m]->tim);
   }
 }
 
@@ -175,6 +227,10 @@ void playSequence(const MusicEvent* sequence, size_t length)
     }
   }
 
+  // A note still playing at the end would keep its motor, and its timer,
+  // in note mode once the stabilizer runs again
+  stopAllMotors();
+
   // Stop watchdog feeder
   watchdogFeederRunning = false;
   // Wait for it to finish (it checks every 50ms)
@@ -202,9 +258,17 @@ void receiveAndPlayMusic()
 
   DEBUG_PRINT("Waiting for music upload via appchannel...\n");
 
+  // Set when a START_UPLOAD arrived while waiting for START_PLAYBACK: it is
+  // still in the buffer, and starts the next upload.
+  bool startUploadReceived = false;
+  size_t len = 0;
+
   while (1) {
     // Wait for START_UPLOAD packet
-    size_t len = appchannelReceiveDataPacket(buffer, sizeof(buffer), APPCHANNEL_WAIT_FOREVER);
+    if (!startUploadReceived) {
+      len = appchannelReceiveDataPacket(buffer, sizeof(buffer), APPCHANNEL_WAIT_FOREVER);
+    }
+    startUploadReceived = false;
 
     if (len == 0) {
       DEBUG_PRINT("ERROR: No data received\n");
@@ -275,6 +339,12 @@ void receiveAndPlayMusic()
           DEBUG_PRINT("Starting playback!\n");
           playSequence(musicSequence, musicEventCount);
           DEBUG_PRINT("Playback finished!\n");
+          break;
+        }
+        // The host gave up on this sequence and uploads another one
+        if (len > 0 && buffer[0] == PKT_START_UPLOAD) {
+          DEBUG_PRINT("New upload instead of START_PLAYBACK, dropping the uploaded sequence\n");
+          startUploadReceived = true;
           break;
         }
       }

@@ -297,11 +297,17 @@ def assign_tracks_to_drones(selected_tracks: List[int], uris: List[str], track_i
     Returns:
         Dict mapping URI to list of track indices
     """
+    from midi_utils import get_note_name
+
     track_names = {}
     for t in track_info:
         name = t['name']
         if t['instrument']:
             name += f" ({t['instrument']})"
+        name += f" — {t['note_count']} notes"
+        low, high = t['note_range']
+        if low <= high:
+            name += f", {get_note_name(low)}-{get_note_name(high)}"
         track_names[t['index']] = name
 
     remaining = list(selected_tracks)
