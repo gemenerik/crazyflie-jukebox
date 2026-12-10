@@ -1,4 +1,4 @@
 [submodule "crazyflie-firmware"]
 	path = crazyflie-firmware
 	url = https://github.com/bitcraze/crazyflie-firmware.git
-	branch = 2025.12.1
+	branch = rik/jukebox-stabilizer-handle-2026.08
